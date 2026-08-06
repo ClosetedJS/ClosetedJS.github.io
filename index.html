@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ClosetedFPS - Arena</title>
+    <title>ClosetedFPS - Arena Multiplayer</title>
     <!-- Dynamic Favicon Link -->
     <link id="favicon" rel="icon" href="favicon.ico" type="image/x-icon">
     <style>
@@ -105,7 +105,7 @@
         <div style="display: flex; justify-content: space-between;">
             <div class="hud-panel">
                 <h3>ClosetedFPS // Arena</h3>
-                <div id="stats">Health: 100 | Score: <span id="score">0</span></div>
+                <div id="stats">Health: 100 | Online Players: <span id="player-count">1</span></div>
             </div>
             <div class="hud-panel">
                 <div>Weapon Selection</div>
@@ -117,13 +117,13 @@
             </div>
         </div>
         <div class="hud-panel" style="align-self: center;">
-            <span id="ability-status">Movement: WASD | Jump: Space (Double Bounce / Triple Jump active per weapon)</span>
+            <span id="ability-status">Controls: W=Forward, S=Backward, A=Left, D=Right | Space: Jump</span>
         </div>
     </div>
 
     <div id="instructions">
         <h2>ClosetedFPS</h2>
-        <p>Click Enter Arena or Anywhere to Play<br>Controls: WASD to Move, Mouse to Look, 1/2/3 to Switch Weapons</p>
+        <p>Click Enter Arena to Play<br>Controls: W=Forward, S=Backward, A=Left, D=Right</p>
         <button id="start-btn">ENTER ARENA</button>
     </div>
 
@@ -133,9 +133,39 @@
         const SUPABASE_ANON_KEY = 'sb_publishable_aVI0lWViqKA-8rUIsheZ1w_eL2rZkY4';
         const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-        let playerScore = 0;
+        const myId = 'player_' + Math.random().toString(36).substring(2, 9);
+        const remotePlayers = {};
 
-        // --- DYNAMIC FAVICON SERVER STATUS CHECKER ---
+        const roomChannel = supabaseClient.channel('closeted_arena', {
+            config: { presence: { key: myId } }
+        });
+
+        roomChannel
+            .on('broadcast', { event: 'state_update' }, ({ payload }) => {
+                if (payload.id === myId) return;
+                let pMesh = remotePlayers[payload.id];
+                if (!pMesh) {
+                    const group = new THREE.Group();
+                    const bodyMat = new THREE.MeshStandardMaterial({ color: 0xff3366 });
+                    const body = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.8, 0.8), bodyMat);
+                    body.position.y = 0.9;
+                    body.castShadow = true;
+                    group.add(body);
+                    scene.add(group);
+                    remotePlayers[payload.id] = group;
+                    pMesh = group;
+                }
+                pMesh.position.set(payload.x, payload.y - 0.8, payload.z);
+                pMesh.rotation.y = payload.yaw;
+                document.getElementById('player-count').innerText = Object.keys(remotePlayers).length + 1;
+            })
+            .subscribe(async (status) => {
+                if (status === 'SUBSCRIBED') {
+                    await roomChannel.track({ online_at: new Date().toISOString() });
+                }
+            });
+
+        // --- ROBUST DYNAMIC FAVICON SERVER STATUS CHECKER ---
         async function checkServerStatus() {
             const favicon = document.getElementById('favicon');
             try {
@@ -146,20 +176,13 @@
                     favicon.href = 'favicon.ico'; // Normal indicator
                 }
             } catch (err) {
-                favicon.href = 'favicon(1).ico'; // Red indicator on fail
+                favicon.href = 'favicon(1).ico'; // Red indicator on failure
             }
         }
         checkServerStatus();
         setInterval(checkServerStatus, 10000);
 
-        async function submitScoreToSupabase(score) {
-            const { error } = await supabaseClient
-                .from('matches')
-                .insert([{ game_name: 'ClosetedFPS', score: score, timestamp: new Date() }]);
-            if (error) console.error('Supabase Error:', error);
-        }
-
-        // --- GAME ENGINE SETUP (THREE.JS) ---
+        // --- GAME ENGINE SETUP ---
         const scene = new THREE.Scene();
         scene.background = new THREE.Color(0x0c0c14);
         scene.fog = new THREE.FogExp2(0x0c0c14, 0.015);
@@ -170,19 +193,14 @@
         renderer.shadowMap.enabled = true;
         document.body.appendChild(renderer.domElement);
 
-        // Lighting
-        const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
-        scene.add(ambientLight);
-
+        scene.add(new THREE.AmbientLight(0xffffff, 0.4));
         const dirLight = new THREE.DirectionalLight(0x00ffcc, 0.8);
         dirLight.position.set(20, 40, 20);
         dirLight.castShadow = true;
         scene.add(dirLight);
 
-        // --- MAP: ARENA LAYOUT ---
-        const floorGeo = new THREE.PlaneGeometry(100, 100);
-        const floorMat = new THREE.MeshStandardMaterial({ color: 0x181824, roughness: 0.8 });
-        const floor = new THREE.Mesh(floorGeo, floorMat);
+        // --- ARENA MAP ---
+        const floor = new THREE.Mesh(new THREE.PlaneGeometry(100, 100), new THREE.MeshStandardMaterial({ color: 0x181824, roughness: 0.8 }));
         floor.rotation.x = -Math.PI / 2;
         floor.receiveShadow = true;
         scene.add(floor);
@@ -200,22 +218,31 @@
         createWall(-50, 0, 2, 100, 10);
         createWall(50, 0, 2, 100, 10);
 
-        const platformMat = new THREE.MeshStandardMaterial({ color: 0x33334d });
-        const centerPlatform = new THREE.Mesh(new THREE.BoxGeometry(10, 2, 10), platformMat);
+        const centerPlatform = new THREE.Mesh(new THREE.BoxGeometry(10, 2, 10), new THREE.MeshStandardMaterial({ color: 0x33334d }));
         centerPlatform.position.set(0, 1, 0);
         scene.add(centerPlatform);
 
-        const bouncePadGeo = new THREE.BoxGeometry(4, 0.2, 4);
         const bouncePadMat = new THREE.MeshStandardMaterial({ color: 0x00ffcc, emissive: 0x00ffcc, emissiveIntensity: 0.5 });
-        const bouncePad = new THREE.Mesh(bouncePadGeo, bouncePadMat);
+        const bouncePad = new THREE.Mesh(new THREE.BoxGeometry(4, 0.2, 4), bouncePadMat);
         bouncePad.position.set(15, 0.1, 15);
         scene.add(bouncePad);
-
         const bouncePad2 = bouncePad.clone();
         bouncePad2.position.set(-15, 0.1, -15);
         scene.add(bouncePad2);
 
-        // --- PLAYER & MECHANICS STATE ---
+        // --- WEAPON & MODEL SETUP ---
+        const weaponGroup = new THREE.Group();
+        camera.add(weaponGroup);
+        scene.add(camera);
+
+        const weaponMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(0.2, 0.2, 1.2),
+            new THREE.MeshStandardMaterial({ color: 0x00ffcc, roughness: 0.3 })
+        );
+        weaponMesh.position.set(0.3, -0.3, -0.6);
+        weaponGroup.add(weaponMesh);
+
+        // --- PLAYER STATE ---
         const player = {
             position: new THREE.Vector3(0, 1.6, 25),
             velocity: new THREE.Vector3(),
@@ -228,20 +255,14 @@
 
         const keys = { forward: false, backward: false, left: false, right: false };
         let pitch = 0, yaw = 0;
+        let bobTimer = 0;
 
-        // --- INPUT & POINTER LOCK FIX ---
         const instructions = document.getElementById('instructions');
         const crosshair = document.getElementById('crosshair');
 
-        function triggerLock() {
-            document.body.requestPointerLock();
-        }
-
+        function triggerLock() { document.body.requestPointerLock(); }
         instructions.addEventListener('click', triggerLock);
-        document.getElementById('start-btn').addEventListener('click', (e) => {
-            e.stopPropagation();
-            triggerLock();
-        });
+        document.getElementById('start-btn').addEventListener('click', (e) => { e.stopPropagation(); triggerLock(); });
 
         document.addEventListener('pointerlockchange', () => {
             if (document.pointerLockElement === document.body) {
@@ -255,7 +276,8 @@
 
         window.addEventListener('keydown', (e) => {
             if (document.pointerLockElement !== document.body) return;
-
+            
+            // Standard Layout: W = Forward, S = Backward, A = Left, D = Right
             if (e.code === 'KeyW') keys.forward = true;
             if (e.code === 'KeyS') keys.backward = true;
             if (e.code === 'KeyA') keys.left = true;
@@ -277,12 +299,18 @@
                 document.querySelectorAll('.weapon-slot').forEach(el => el.classList.remove('active'));
                 document.getElementById(`slot-${player.weapon}`).classList.add('active');
 
-                if (player.weapon === 2 || player.weapon === 3) {
-                    player.maxJumps = 3; 
-                    document.getElementById('ability-status').innerText = "Weapon: Bow/Daggers/Fists -> Triple Jump Active!";
+                if (player.weapon === 2) {
+                    player.maxJumps = 3;
+                    weaponMesh.material.color.setHex(0xffaa00);
+                    document.getElementById('ability-status').innerText = "Weapon: Bow & Daggers -> Triple Jump Active!";
+                } else if (player.weapon === 3) {
+                    player.maxJumps = 3;
+                    weaponMesh.material.color.setHex(0xff3333);
+                    document.getElementById('ability-status').innerText = "Weapon: Fists -> Triple Jump Active!";
                 } else {
-                    player.maxJumps = 2; 
-                    document.getElementById('ability-status').innerText = "Weapon: Assault Rifle -> Standard Double Jump Active.";
+                    player.maxJumps = 2;
+                    weaponMesh.material.color.setHex(0x00ffcc);
+                    document.getElementById('ability-status').innerText = "Weapon: Assault Rifle -> Double Jump Active.";
                 }
             }
         });
@@ -302,7 +330,8 @@
             pitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, pitch));
         });
 
-        // --- GAME LOOP ---
+        let networkTick = 0;
+
         function animate() {
             requestAnimationFrame(animate);
 
@@ -332,7 +361,7 @@
             const distToPad1 = new THREE.Vector2(player.position.x, player.position.z).distanceTo(new THREE.Vector2(15, 15));
             const distToPad2 = new THREE.Vector2(player.position.x, player.position.z).distanceTo(new THREE.Vector2(-15, -15));
             if ((distToPad1 < 2.5 || distToPad2 < 2.5) && player.position.y <= 1.8) {
-                player.velocity.y = 0.35; 
+                player.velocity.y = 0.35;
                 player.isGrounded = false;
             }
 
@@ -340,8 +369,24 @@
             player.position.z = Math.max(-48, Math.min(48, player.position.z));
 
             camera.position.copy(player.position);
-            const euler = new THREE.Euler(pitch, yaw, 0, 'YXZ');
-            camera.quaternion.setFromEuler(euler);
+            camera.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ'));
+
+            if (moveDir.length() > 0 && player.isGrounded) {
+                bobTimer += 0.15;
+                weaponGroup.position.y = Math.sin(bobTimer) * 0.04;
+                weaponGroup.position.x = Math.cos(bobTimer * 0.5) * 0.03;
+            } else {
+                weaponGroup.position.lerp(new THREE.Vector3(0, 0, 0), 0.1);
+            }
+
+            networkTick++;
+            if (networkTick % 5 === 0) {
+                roomChannel.send({
+                    type: 'broadcast',
+                    event: 'state_update',
+                    payload: { id: myId, x: player.position.x, y: player.position.y, z: player.position.z, yaw: yaw }
+                });
+            }
 
             renderer.render(scene, camera);
         }
