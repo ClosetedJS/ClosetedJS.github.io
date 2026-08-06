@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ClosetedFPS - Arena</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #0b0b0e;
+            color: #fff;
+            user-select: none;
+        }
+        #ui {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+        .hud-panel {
+            background: rgba(15, 15, 25, 0.8);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            padding: 15px;
+            border-radius: 8px;
+            pointer-events: auto;
+            backdrop-filter: blur(5px);
+        }
+        #crosshair {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 8px;
+            height: 8px;
+            background-color: #00ffcc;
+            border-radius: 50%;
+            box-shadow: 0 0 8px #00ffcc;
+            pointer-events: none;
+        }
+        .weapon-slot {
+            display: inline-block;
+            padding: 8px 12px;
+            margin: 0 4px;
+            background: #222233;
+            border-radius: 4px;
+            border: 1px solid #444;
+            font-weight: bold;
+        }
+        .weapon-slot.active {
+            border-color: #00ffcc;
+            background: #113333;
+        }
+        #instructions {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            background: rgba(10, 10, 15, 0.95);
+            padding: 30px;
+            border-radius: 12px;
+            border: 1px solid #00ffcc;
+            pointer-events: auto;
+            cursor: pointer;
+        }
+        button {
+            background: #00ffcc;
+            color: #000;
+            border: none;
+            padding: 10px 20px;
+            font-weight: bold;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-top: 15px;
+            transition: 0.2s;
+        }
+        button:hover {
+            background: #00cca6;
+            box-shadow: 0 0 10px #00ffcc;
+        }
+    </style>
+    <!-- Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Supabase JS Client -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+
+    <div id="crosshair"></div>
+
+    <div id="ui">
+        <div style="display: flex; justify-content: space-between;">
+            <div class="hud-panel">
+                <h3>ClosetedFPS // Arena</h3>
+                <div id="stats">Health: 100 | Score: <span id="score">0</span></div>
+            </div>
+            <div class="hud-panel">
+                <div>Weapon Selection</div>
+                <div style="margin-top: 8px;">
+                    <span class="weapon-slot active" id="slot-1">1: Assault Rifle</span>
+                    <span class="weapon-slot" id="slot-2">2: Bow & Daggers</span>
+                    <span class="weapon-slot" id="slot-3">3: Fists</span>
+                </div>
+            </div>
+        </div>
+        <div class="hud-panel" style="align-self: center;">
+            <span id="ability-status">Movement: WASD | Jump: Space (Double Bounce / Triple Jump active per weapon)</span>
+        </div>
+    </div>
+
+    <div id="instructions">
+        <h2>ClosetedFPS</h2>
+        <p>Click to Play<br>Controls: WASD to Move, Mouse to Look, 1/2/3 to Switch Weapons</p>
+        <button id="start-btn">ENTER ARENA</button>
+    </div>
+
+    <script>
+        // --- SUPABASE CONFIGURATION ---
+        // Replace with your actual Supabase project URL and Anon Key
+        const SUPABASE_URL = 'YOUR_SUPABASE_URL';
+        const SUPABASE_ANON_KEY = 'YOUR_SUPABASE_ANON_KEY';
+        const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        let playerScore = 0;
+
+        async function submitScoreToSupabase(score) {
+            if (SUPABASE_URL === 'YOUR_SUPABASE_URL') return; // Bypass if not configured
+            const { data, error } = await supabaseClient
+                .from('matches')
+                .insert([{ game_name: 'ClosetedFPS', score: score, timestamp: new Date() }]);
+            if (error) console.error('Supabase Error:', error);
+        }
+
+        // --- GAME ENGINE SETUP (THREE.JS) ---
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x0c0c14);
+        scene.fog = new THREE.FogExp2(0x0c0c14, 0.015);
+
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        document.body.appendChild(renderer.domElement);
+
+        // Lighting
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
+        scene.add(ambientLight);
+
+        const dirLight = new THREE.DirectionalLight(0x00ffcc, 0.8);
+        dirLight.position.set(20, 40, 20);
+        dirLight.castShadow = true;
+        scene.add(dirLight);
+
+        // --- MAP: ARENA LAYOUT ---
+        // Floor
+        const floorGeo = new THREE.PlaneGeometry(100, 100);
+        const floorMat = new THREE.MeshStandardMaterial({ color: 0x181824, roughness: 0.8 });
+        const floor = new THREE.Mesh(floorGeo, floorMat);
+        floor.rotation.x = -Math.PI / 2;
+        floor.receiveShadow = true;
+        scene.add(floor);
+
+        // Arena Walls & Pillars
+        const wallMat = new THREE.MeshStandardMaterial({ color: 0x242438, roughness: 0.5 });
+        
+        // Outer boundary walls
+        const createWall = (x, z, w, d, h) => {
+            const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
+            wall.position.set(x, h/2, z);
+            wall.castShadow = true;
+            wall.receiveShadow = true;
+            scene.add(wall);
+        };
+        createWall(0, -50, 100, 2, 10);
+        createWall(0, 50, 100, 2, 10);
+        createWall(-50, 0, 2, 100, 10);
+        createWall(50, 0, 2, 100, 10);
+
+        // Central Arena Obstacles & Double-Bounce Pads
+        const platformMat = new THREE.MeshStandardMaterial({ color: 0x33334d });
+        const centerPlatform = new THREE.Mesh(new THREE.BoxGeometry(10, 2, 10), platformMat);
+        centerPlatform.position.set(0, 1, 0);
+        scene.add(centerPlatform);
+
+        // Double Bounce Pads (Special Pads that amplify jumps)
+        const bouncePadGeo = new THREE.BoxGeometry(4, 0.2, 4);
+        const bouncePadMat = new THREE.MeshStandardMaterial({ color: 0x00ffcc, emissive: 0x00ffcc, emissiveIntensity: 0.5 });
+        const bouncePad = new THREE.Mesh(bouncePadGeo, bouncePadMat);
+        bouncePad.position.set(15, 0.1, 15);
+        scene.add(bouncePad);
+
+        const bouncePad2 = bouncePad.clone();
+        bouncePad2.position.set(-15, 0.1, -15);
+        scene.add(bouncePad2);
+
+        // --- PLAYER & MECHANICS STATE ---
+        const player = {
+            position: new THREE.Vector3(0, 1.6, 25),
+            velocity: new THREE.Vector3(),
+            speed: 0.12,
+            isGrounded: false,
+            jumpCount: 0,
+            maxJumps: 2, // Default Double Bounce / Double Jump
+            weapon: 1 // 1: Rifle, 2: Bow & Daggers, 3: Fists
+        };
+
+        const keys = { forward: false, backward: false, left: false, right: false };
+        let pitch = 0, yaw = 0;
+
+        // --- INPUT LISTENERS ---
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'KeyW') keys.forward = true;
+            if (e.code === 'KeyS') keys.backward = true;
+            if (e.code === 'KeyA') keys.left = true;
+            if (e.code === 'KeyD') keys.right = true;
+            
+            if (e.code === 'Space') {
+                // Double Bounce / Triple Jump Mechanics based on Weapon
+                if (player.isGrounded) {
+                    player.velocity.Y = 0.22;
+                    player.isGrounded = false;
+                    player.jumpCount = 1;
+                } else if (player.jumpCount < player.maxJumps) {
+                    // Extra jump tier (Triple Jump for Bow/Daggers/Fists or Double Bounce pads)
+                    player.velocity.Y = 0.20;
+                    player.jumpCount++;
+                }
+            }
+
+            // Weapon Selection Shortcuts (1, 2, 3)
+            if (['Digit1', 'Digit2', 'Digit3'].includes(e.code)) {
+                player.weapon = parseInt(e.code.replace('Digit', ''));
+                document.querySelectorAll('.weapon-slot').forEach(el => el.classList.remove('active'));
+                document.getElementById(`slot-${player.weapon}`).classList.add('active');
+
+                // Adjust jump mechanics based on weapon selection (Bow & Daggers / Fists get Triple Jump capability)
+                if (player.weapon === 2 || player.weapon === 3) {
+                    player.maxJumps = 3; // Triple Jump feature enabled
+                    document.getElementById('ability-status').innerText = "Weapon: Bow/Daggers/Fists -> Triple Jump Active!";
+                } else {
+                    player.maxJumps = 2; // Standard Double Jump / Bounce
+                    document.getElementById('ability-status').innerText = "Weapon: Assault Rifle -> Standard Double Jump Active.";
+                }
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            if (e.code === 'KeyW') keys.forward = false;
+            if (e.code === 'KeyS') keys.backward = false;
+            if (e.code === 'KeyA') keys.left = false;
+            if (e.code === 'KeyD') keys.right = false;
+        });
+
+        const instructions = document.getElementById('instructions');
+        instructions.addEventListener('click', () => {
+            document.body.requestPointerLock();
+        });
+
+        document.addEventListener('pointerlockchange', () => {
+            if (document.pointerLockElement === document.body) {
+                instructions.style.display = 'none';
+            } else {
+                instructions.style.display = 'block';
+            }
+        });
+
+        document.addEventListener('mousemove', (e) => {
+            if (document.pointerLockElement !== document.body) return;
+            const sensitivity = 0.002;
+            yaw -= e.movementX * sensitivity;
+            pitch -= e.movementY * sensitivity;
+            pitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, pitch));
+        });
+
+        // --- GAME LOOP ---
+        const clock = new THREE.Clock();
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            // Movement Calculation
+            const moveDir = new THREE.Vector3();
+            const forward = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+            const side = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+
+            if (keys.forward) moveDir.add(forward);
+            if (keys.backward) moveDir.sub(forward);
+            if (keys.left) moveDir.add(side);
+            if (keys.right) moveDir.sub(side);
+            moveDir.normalize();
+
+            player.position.x += moveDir.x * player.speed;
+            player.position.z += moveDir.z * player.speed;
+
+            // Gravity & Vertical Physics
+            player.velocity.Y = (player.velocity.Y || 0) - 0.01; // Gravity
+            player.position.y += player.velocity.Y;
+
+            // Floor Collision & Double Bounce Pad Checks
+            if (player.position.y <= 1.6) {
+                player.position.y = 1.6;
+                player.velocity.Y = 0;
+                player.isGrounded = true;
+                player.jumpCount = 0;
+            }
+
+            // Check Bounce Pad Interaction (Super Bounce)
+            const distToPad1 = new THREE.Vector2(player.position.x, player.position.z).distanceTo(new THREE.Vector2(15, 15));
+            const distToPad2 = new THREE.Vector2(player.position.x, player.position.z).distanceTo(new THREE.Vector2(-15, -15));
+            if ((distToPad1 < 2.5 || distToPad2 < 2.5) && player.position.y <= 1.8) {
+                player.velocity.Y = 0.35; // Enhanced Double Bounce
+                player.isGrounded = false;
+            }
+
+            // Map Boundary Constraints
+            player.position.x = Math.max(-48, Math.min(48, player.position.x));
+            player.position.z = Math.max(-48, Math.min(48, player.position.z));
+
+            // Camera Update
+            camera.position.copy(player.position);
+            const euler = new THREE.Euler(pitch, yaw, 0, 'YXZ');
+            camera.quaternion.setFromEuler(euler);
+
+            renderer.render(scene, camera);
+        }
+
+        animate();
+
+        // Resize handler
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
