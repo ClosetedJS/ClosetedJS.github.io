@@ -129,8 +129,8 @@
 
     <script>
         // --- SUPABASE CONFIGURATION ---
-        const SUPABASE_URL = 'YOUR_SUPABASE_URL';
-        const SUPABASE_ANON_KEY = 'YOUR_SUPABASE_ANON_KEY';
+        const SUPABASE_URL = 'https://fwednwnmuegigsinyfsc.supabase.co';
+        const SUPABASE_ANON_KEY = 'sb_publishable_aVI0lWViqKA-8rUIsheZ1w_eL2rZkY4';
         const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
         let playerScore = 0;
@@ -138,26 +138,21 @@
         // --- DYNAMIC FAVICON SERVER STATUS CHECKER ---
         async function checkServerStatus() {
             const favicon = document.getElementById('favicon');
-            if (SUPABASE_URL === 'YOUR_SUPABASE_URL') return; // Skip if unconfigured
-
             try {
-                // Ping supabase by checking table head or basic query
                 const { error } = await supabaseClient.from('matches').select('id', { count: 'exact', head: true });
                 if (error) {
-                    favicon.href = 'favicon(1).ico'; // Red indicator for error
+                    favicon.href = 'favicon(1).ico'; // Red indicator
                 } else {
                     favicon.href = 'favicon.ico'; // Normal indicator
                 }
             } catch (err) {
-                favicon.href = 'favicon(1).ico'; // Red indicator for offline/failure
+                favicon.href = 'favicon(1).ico'; // Red indicator on fail
             }
         }
-        // Run check on load and every 10 seconds
         checkServerStatus();
         setInterval(checkServerStatus, 10000);
 
         async function submitScoreToSupabase(score) {
-            if (SUPABASE_URL === 'YOUR_SUPABASE_URL') return;
             const { error } = await supabaseClient
                 .from('matches')
                 .insert([{ game_name: 'ClosetedFPS', score: score, timestamp: new Date() }]);
