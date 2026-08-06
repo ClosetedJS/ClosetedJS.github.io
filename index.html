@@ -3,8 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ClosetedFPS - Arena Multiplayer</title>
-    <!-- Dynamic Favicon Link -->
+    <title>ClosetedFPS - Rivals Arena</title>
     <link id="favicon" rel="icon" href="favicon.ico" type="image/x-icon">
     <style>
         body {
@@ -29,8 +28,8 @@
             box-sizing: border-box;
         }
         .hud-panel {
-            background: rgba(15, 15, 25, 0.8);
-            border: 1px solid rgba(255, 255, 255, 0.1);
+            background: rgba(15, 15, 25, 0.85);
+            border: 1px solid rgba(255, 255, 255, 0.15);
             padding: 15px;
             border-radius: 8px;
             pointer-events: auto;
@@ -41,8 +40,8 @@
             top: 50%;
             left: 50%;
             transform: translate(-50%, -50%);
-            width: 8px;
-            height: 8px;
+            width: 6px;
+            height: 6px;
             background-color: #00ffcc;
             border-radius: 50%;
             box-shadow: 0 0 8px #00ffcc;
@@ -62,7 +61,7 @@
             border-color: #00ffcc;
             background: #113333;
         }
-        #instructions {
+        #instructions, #skin-menu {
             position: absolute;
             top: 50%;
             left: 50%;
@@ -73,8 +72,11 @@
             border-radius: 12px;
             border: 1px solid #00ffcc;
             pointer-events: auto;
-            cursor: pointer;
             z-index: 10;
+        }
+        #skin-menu {
+            display: none;
+            width: 400px;
         }
         button {
             background: #00ffcc;
@@ -84,12 +86,25 @@
             font-weight: bold;
             border-radius: 4px;
             cursor: pointer;
-            margin-top: 15px;
+            margin-top: 10px;
             transition: 0.2s;
         }
         button:hover {
             background: #00cca6;
             box-shadow: 0 0 10px #00ffcc;
+        }
+        .skin-btn {
+            display: block;
+            width: 100%;
+            margin: 8px 0;
+            background: #222233;
+            color: #fff;
+            border: 1px solid #444;
+        }
+        .skin-btn:hover, .skin-btn.active {
+            border-color: #00ffcc;
+            background: #113333;
+            color: #00ffcc;
         }
     </style>
     <!-- Three.js -->
@@ -104,27 +119,37 @@
     <div id="ui">
         <div style="display: flex; justify-content: space-between;">
             <div class="hud-panel">
-                <h3>ClosetedFPS // Arena</h3>
+                <h3>ClosetedFPS // Rivals Arena</h3>
                 <div id="stats">Health: 100 | Online Players: <span id="player-count">1</span></div>
             </div>
             <div class="hud-panel">
-                <div>Weapon Selection</div>
+                <div>Loadout & Weapon Skins</div>
                 <div style="margin-top: 8px;">
-                    <span class="weapon-slot active" id="slot-1">1: Assault Rifle</span>
+                    <span class="weapon-slot active" id="slot-1">1: AR (<span id="current-skin-label">AUG</span>)</span>
                     <span class="weapon-slot" id="slot-2">2: Bow & Daggers</span>
                     <span class="weapon-slot" id="slot-3">3: Fists</span>
                 </div>
+                <button id="open-skins" style="margin-top: 10px; padding: 6px 12px; font-size: 12px;">Customize Skins [E]</button>
             </div>
         </div>
         <div class="hud-panel" style="align-self: center;">
-            <span id="ability-status">Controls: W=Forward, S=Backward, A=Left, D=Right | Space: Jump</span>
+            <span id="ability-status">Controls: W=Forward, S=Back, A=Left, D=Right | F: Inspect | Space: Jump</span>
         </div>
     </div>
 
     <div id="instructions">
         <h2>ClosetedFPS</h2>
-        <p>Click Enter Arena to Play<br>Controls: W=Forward, S=Backward, A=Left, D=Right</p>
+        <p>Click Enter Arena to Play<br>Fast-paced Rivals Momentum, Clean Weapon Models & Inspections</p>
         <button id="start-btn">ENTER ARENA</button>
+    </div>
+
+    <div id="skin-menu">
+        <h2>Weapon Customization</h2>
+        <p>Select your Assault Rifle Platform Variant:</p>
+        <button class="skin-btn active" data-skin="aug">AUG (Modern Bullpup)</button>
+        <button class="skin-btn" data-skin="ak47">AK-47 (Classic Tactical)</button>
+        <button class="skin-btn" data-skin="tommygun">Tommy Gun (Drum Mag Retro)</button>
+        <button id="close-skins" style="margin-top: 15px; width: 100%;">APPLY & RESUME</button>
     </div>
 
     <script>
@@ -146,11 +171,17 @@
                 let pMesh = remotePlayers[payload.id];
                 if (!pMesh) {
                     const group = new THREE.Group();
-                    const bodyMat = new THREE.MeshStandardMaterial({ color: 0xff3366 });
-                    const body = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.8, 0.8), bodyMat);
-                    body.position.y = 0.9;
+                    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x334455, roughness: 0.4, metalness: 0.3 });
+                    const body = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.4, 0.4), bodyMat);
+                    body.position.y = 0.7;
                     body.castShadow = true;
                     group.add(body);
+
+                    const head = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), new THREE.MeshStandardMaterial({ color: 0xffccaa }));
+                    head.position.y = 1.6;
+                    head.castShadow = true;
+                    group.add(head);
+
                     scene.add(group);
                     remotePlayers[payload.id] = group;
                     pMesh = group;
@@ -165,18 +196,14 @@
                 }
             });
 
-        // --- ROBUST DYNAMIC FAVICON SERVER STATUS CHECKER ---
+        // --- DYNAMIC FAVICON SERVER STATUS CHECKER ---
         async function checkServerStatus() {
             const favicon = document.getElementById('favicon');
             try {
                 const { error } = await supabaseClient.from('matches').select('id', { count: 'exact', head: true });
-                if (error) {
-                    favicon.href = 'favicon(1).ico'; // Red indicator
-                } else {
-                    favicon.href = 'favicon.ico'; // Normal indicator
-                }
+                favicon.href = error ? 'favicon(1).ico' : 'favicon.ico';
             } catch (err) {
-                favicon.href = 'favicon(1).ico'; // Red indicator on failure
+                favicon.href = 'favicon(1).ico';
             }
         }
         checkServerStatus();
@@ -193,13 +220,13 @@
         renderer.shadowMap.enabled = true;
         document.body.appendChild(renderer.domElement);
 
-        scene.add(new THREE.AmbientLight(0xffffff, 0.4));
-        const dirLight = new THREE.DirectionalLight(0x00ffcc, 0.8);
+        scene.add(new THREE.AmbientLight(0xffffff, 0.5));
+        const dirLight = new THREE.DirectionalLight(0x00ffcc, 1.0);
         dirLight.position.set(20, 40, 20);
         dirLight.castShadow = true;
         scene.add(dirLight);
 
-        // --- ARENA MAP ---
+        // --- ARENA MAP LAYOUT ---
         const floor = new THREE.Mesh(new THREE.PlaneGeometry(100, 100), new THREE.MeshStandardMaterial({ color: 0x181824, roughness: 0.8 }));
         floor.rotation.x = -Math.PI / 2;
         floor.receiveShadow = true;
@@ -218,11 +245,11 @@
         createWall(-50, 0, 2, 100, 10);
         createWall(50, 0, 2, 100, 10);
 
-        const centerPlatform = new THREE.Mesh(new THREE.BoxGeometry(10, 2, 10), new THREE.MeshStandardMaterial({ color: 0x33334d }));
+        const centerPlatform = new THREE.Mesh(new THREE.BoxGeometry(10, 2, 10), new THREE.MeshStandardMaterial({ color: 0x33334d, metalness: 0.2 }));
         centerPlatform.position.set(0, 1, 0);
         scene.add(centerPlatform);
 
-        const bouncePadMat = new THREE.MeshStandardMaterial({ color: 0x00ffcc, emissive: 0x00ffcc, emissiveIntensity: 0.5 });
+        const bouncePadMat = new THREE.MeshStandardMaterial({ color: 0x00ffcc, emissive: 0x00ffcc, emissiveIntensity: 0.6 });
         const bouncePad = new THREE.Mesh(new THREE.BoxGeometry(4, 0.2, 4), bouncePadMat);
         bouncePad.position.set(15, 0.1, 15);
         scene.add(bouncePad);
@@ -230,17 +257,67 @@
         bouncePad2.position.set(-15, 0.1, -15);
         scene.add(bouncePad2);
 
-        // --- WEAPON & MODEL SETUP ---
+        // --- WEAPON SKINS SYSTEM & RIG ---
         const weaponGroup = new THREE.Group();
         camera.add(weaponGroup);
         scene.add(camera);
 
-        const weaponMesh = new THREE.Mesh(
-            new THREE.BoxGeometry(0.2, 0.2, 1.2),
-            new THREE.MeshStandardMaterial({ color: 0x00ffcc, roughness: 0.3 })
-        );
-        weaponMesh.position.set(0.3, -0.3, -0.6);
-        weaponGroup.add(weaponMesh);
+        const weaponHolder = new THREE.Group();
+        weaponGroup.add(weaponHolder);
+
+        let activeWeaponMesh = null;
+        let currentSkin = 'aug';
+
+        const metalDark = new THREE.MeshStandardMaterial({ color: 0x1a1a24, metalness: 0.85, roughness: 0.2 });
+        const woodMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.6 });
+        const accentNeon = new THREE.MeshStandardMaterial({ color: 0x00ffcc, emissive: 0x00ffcc, emissiveIntensity: 0.5 });
+
+        function buildWeaponModel(skin) {
+            while(weaponHolder.children.length > 0) { 
+                weaponHolder.remove(weaponHolder.children[0]); 
+            }
+
+            const group = new THREE.Group();
+
+            if (skin === 'aug') {
+                // AUG Style: Bullpup futuristic look
+                const body = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.18, 0.7), metalDark);
+                const scope = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.1, 0.35), accentNeon);
+                scope.position.set(0, 0.14, -0.05);
+                const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.5), metalDark);
+                barrel.rotation.x = Math.PI / 2;
+                barrel.position.set(0, 0.02, -0.55);
+                group.add(body, scope, barrel);
+            } else if (skin === 'ak47') {
+                // AK-47 Style: Receiver with curved mag and wood stock
+                const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.15, 0.75), metalDark);
+                const mag = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.3, 0.12), metalDark);
+                mag.rotation.x = 0.3;
+                mag.position.set(0, -0.2, 0.1);
+                const stock = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 0.4), woodMat);
+                stock.position.set(0, -0.02, 0.45);
+                const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.55), metalDark);
+                barrel.rotation.x = Math.PI / 2;
+                barrel.position.set(0, 0.03, -0.55);
+                group.add(receiver, mag, stock, barrel);
+            } else if (skin === 'tommygun') {
+                // Tommy Gun Style: Drum mag retro look
+                const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, 0.6), metalDark);
+                const drumMag = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.08), woodMat);
+                drumMag.rotation.z = Math.PI / 2;
+                drumMag.position.set(0, -0.15, 0.05);
+                const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.5), metalDark);
+                barrel.rotation.x = Math.PI / 2;
+                barrel.position.set(0, 0.02, -0.45);
+                group.add(receiver, drumMag, barrel);
+            }
+
+            group.position.set(0.3, -0.3, -0.6);
+            weaponHolder.add(group);
+            activeWeaponMesh = group;
+        }
+
+        buildWeaponModel(currentSkin);
 
         // --- PLAYER STATE ---
         const player = {
@@ -256,33 +333,81 @@
         const keys = { forward: false, backward: false, left: false, right: false };
         let pitch = 0, yaw = 0;
         let bobTimer = 0;
+        let isInspecting = false;
+        let inspectProgress = 0;
+        let isMenuOpen = false;
 
         const instructions = document.getElementById('instructions');
+        const skinMenu = document.getElementById('skin-menu');
         const crosshair = document.getElementById('crosshair');
 
-        function triggerLock() { document.body.requestPointerLock(); }
+        function triggerLock() { 
+            if (!isMenuOpen) document.body.requestPointerLock(); 
+        }
+        
         instructions.addEventListener('click', triggerLock);
-        document.getElementById('start-btn').addEventListener('click', (e) => { e.stopPropagation(); triggerLock(); });
+        document.getElementById('start-btn').addEventListener('click', (e) => { 
+            e.stopPropagation(); 
+            triggerLock(); 
+        });
+
+        document.getElementById('open-skins').addEventListener('click', () => {
+            isMenuOpen = true;
+            document.exitPointerLock();
+            skinMenu.style.display = 'block';
+            instructions.style.display = 'none';
+        });
+
+        document.getElementById('close-skins').addEventListener('click', () => {
+            isMenuOpen = false;
+            skinMenu.style.display = 'none';
+            triggerLock();
+        });
+
+        document.querySelectorAll('.skin-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                document.querySelectorAll('.skin-btn').forEach(b => b.classList.remove('active'));
+                e.target.classList.add('active');
+                currentSkin = e.target.getAttribute('data-skin');
+                buildWeaponModel(currentSkin);
+                document.getElementById('current-skin-label').innerText = currentSkin.toUpperCase();
+            });
+        });
 
         document.addEventListener('pointerlockchange', () => {
             if (document.pointerLockElement === document.body) {
                 instructions.style.display = 'none';
+                skinMenu.style.display = 'none';
                 crosshair.style.display = 'block';
-            } else {
+                isMenuOpen = false;
+            } else if (!isMenuOpen) {
                 instructions.style.display = 'block';
                 crosshair.style.display = 'none';
             }
         });
 
         window.addEventListener('keydown', (e) => {
+            if (isMenuOpen) return;
+
+            if (e.code === 'KeyE') {
+                isMenuOpen = true;
+                document.exitPointerLock();
+                skinMenu.style.display = 'block';
+                return;
+            }
+
             if (document.pointerLockElement !== document.body) return;
             
-            // Standard Layout: W = Forward, S = Backward, A = Left, D = Right
             if (e.code === 'KeyW') keys.forward = true;
             if (e.code === 'KeyS') keys.backward = true;
             if (e.code === 'KeyA') keys.left = true;
             if (e.code === 'KeyD') keys.right = true;
             
+            if (e.code === 'KeyF' && !isInspecting) {
+                isInspecting = true;
+                inspectProgress = 0;
+            }
+
             if (e.code === 'Space') {
                 if (player.isGrounded) {
                     player.velocity.y = 0.22;
@@ -301,16 +426,16 @@
 
                 if (player.weapon === 2) {
                     player.maxJumps = 3;
-                    weaponMesh.material.color.setHex(0xffaa00);
+                    weaponHolder.visible = false; // Hide gun for bow/daggers view model
                     document.getElementById('ability-status').innerText = "Weapon: Bow & Daggers -> Triple Jump Active!";
                 } else if (player.weapon === 3) {
                     player.maxJumps = 3;
-                    weaponMesh.material.color.setHex(0xff3333);
+                    weaponHolder.visible = false;
                     document.getElementById('ability-status').innerText = "Weapon: Fists -> Triple Jump Active!";
                 } else {
                     player.maxJumps = 2;
-                    weaponMesh.material.color.setHex(0x00ffcc);
-                    document.getElementById('ability-status').innerText = "Weapon: Assault Rifle -> Double Jump Active.";
+                    weaponHolder.visible = true;
+                    document.getElementById('ability-status').innerText = "Weapon: Assault Rifle ("+currentSkin.toUpperCase()+") -> Double Jump Active.";
                 }
             }
         });
@@ -341,8 +466,8 @@
 
             if (keys.forward) moveDir.add(forward);
             if (keys.backward) moveDir.sub(forward);
-            if (keys.left) moveDir.add(side);
-            if (keys.right) moveDir.sub(side);
+            if (keys.left) moveDir.sub(side);
+            if (keys.right) moveDir.add(side);
             moveDir.normalize();
 
             player.position.x += moveDir.x * player.speed;
@@ -371,12 +496,25 @@
             camera.position.copy(player.position);
             camera.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ'));
 
-            if (moveDir.length() > 0 && player.isGrounded) {
-                bobTimer += 0.15;
-                weaponGroup.position.y = Math.sin(bobTimer) * 0.04;
-                weaponGroup.position.x = Math.cos(bobTimer * 0.5) * 0.03;
+            // Rivals-style dynamic weapon animations and inspection spins
+            if (isInspecting) {
+                inspectProgress += 0.05;
+                weaponHolder.rotation.y = Math.sin(inspectProgress * Math.PI) * 2.0;
+                weaponHolder.rotation.x = Math.cos(inspectProgress * Math.PI) * 0.8;
+                weaponHolder.position.z = Math.sin(inspectProgress * Math.PI) * -0.25;
+                if (inspectProgress >= 2.0) {
+                    isInspecting = false;
+                    weaponHolder.rotation.set(0, 0, 0);
+                    weaponHolder.position.set(0, 0, 0);
+                }
+            } else if (moveDir.length() > 0 && player.isGrounded) {
+                bobTimer += 0.2;
+                weaponGroup.position.y = Math.sin(bobTimer) * 0.05;
+                weaponGroup.position.x = Math.cos(bobTimer * 0.5) * 0.04;
+                weaponHolder.rotation.z = Math.cos(bobTimer * 0.5) * 0.03;
             } else {
                 weaponGroup.position.lerp(new THREE.Vector3(0, 0, 0), 0.1);
+                weaponHolder.rotation.lerp(new THREE.Euler(0,0,0), 0.1);
             }
 
             networkTick++;
