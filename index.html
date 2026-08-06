@@ -4,6 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ClosetedFPS - Arena</title>
+    <!-- Dynamic Favicon Link -->
+    <link id="favicon" rel="icon" href="favicon.ico" type="image/x-icon">
     <style>
         body {
             margin: 0;
@@ -45,6 +47,7 @@
             border-radius: 50%;
             box-shadow: 0 0 8px #00ffcc;
             pointer-events: none;
+            display: none;
         }
         .weapon-slot {
             display: inline-block;
@@ -71,6 +74,7 @@
             border: 1px solid #00ffcc;
             pointer-events: auto;
             cursor: pointer;
+            z-index: 10;
         }
         button {
             background: #00ffcc;
@@ -119,22 +123,42 @@
 
     <div id="instructions">
         <h2>ClosetedFPS</h2>
-        <p>Click to Play<br>Controls: WASD to Move, Mouse to Look, 1/2/3 to Switch Weapons</p>
+        <p>Click Enter Arena or Anywhere to Play<br>Controls: WASD to Move, Mouse to Look, 1/2/3 to Switch Weapons</p>
         <button id="start-btn">ENTER ARENA</button>
     </div>
 
     <script>
         // --- SUPABASE CONFIGURATION ---
-        // Replace with your actual Supabase project URL and Anon Key
         const SUPABASE_URL = 'YOUR_SUPABASE_URL';
         const SUPABASE_ANON_KEY = 'YOUR_SUPABASE_ANON_KEY';
         const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
         let playerScore = 0;
 
+        // --- DYNAMIC FAVICON SERVER STATUS CHECKER ---
+        async function checkServerStatus() {
+            const favicon = document.getElementById('favicon');
+            if (SUPABASE_URL === 'YOUR_SUPABASE_URL') return; // Skip if unconfigured
+
+            try {
+                // Ping supabase by checking table head or basic query
+                const { error } = await supabaseClient.from('matches').select('id', { count: 'exact', head: true });
+                if (error) {
+                    favicon.href = 'favicon(1).ico'; // Red indicator for error
+                } else {
+                    favicon.href = 'favicon.ico'; // Normal indicator
+                }
+            } catch (err) {
+                favicon.href = 'favicon(1).ico'; // Red indicator for offline/failure
+            }
+        }
+        // Run check on load and every 10 seconds
+        checkServerStatus();
+        setInterval(checkServerStatus, 10000);
+
         async function submitScoreToSupabase(score) {
-            if (SUPABASE_URL === 'YOUR_SUPABASE_URL') return; // Bypass if not configured
-            const { data, error } = await supabaseClient
+            if (SUPABASE_URL === 'YOUR_SUPABASE_URL') return;
+            const { error } = await supabaseClient
                 .from('matches')
                 .insert([{ game_name: 'ClosetedFPS', score: score, timestamp: new Date() }]);
             if (error) console.error('Supabase Error:', error);
@@ -161,7 +185,6 @@
         scene.add(dirLight);
 
         // --- MAP: ARENA LAYOUT ---
-        // Floor
         const floorGeo = new THREE.PlaneGeometry(100, 100);
         const floorMat = new THREE.MeshStandardMaterial({ color: 0x181824, roughness: 0.8 });
         const floor = new THREE.Mesh(floorGeo, floorMat);
@@ -169,10 +192,7 @@
         floor.receiveShadow = true;
         scene.add(floor);
 
-        // Arena Walls & Pillars
         const wallMat = new THREE.MeshStandardMaterial({ color: 0x242438, roughness: 0.5 });
-        
-        // Outer boundary walls
         const createWall = (x, z, w, d, h) => {
             const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
             wall.position.set(x, h/2, z);
@@ -185,13 +205,11 @@
         createWall(-50, 0, 2, 100, 10);
         createWall(50, 0, 2, 100, 10);
 
-        // Central Arena Obstacles & Double-Bounce Pads
         const platformMat = new THREE.MeshStandardMaterial({ color: 0x33334d });
         const centerPlatform = new THREE.Mesh(new THREE.BoxGeometry(10, 2, 10), platformMat);
         centerPlatform.position.set(0, 1, 0);
         scene.add(centerPlatform);
 
-        // Double Bounce Pads (Special Pads that amplify jumps)
         const bouncePadGeo = new THREE.BoxGeometry(4, 0.2, 4);
         const bouncePadMat = new THREE.MeshStandardMaterial({ color: 0x00ffcc, emissive: 0x00ffcc, emissiveIntensity: 0.5 });
         const bouncePad = new THREE.Mesh(bouncePadGeo, bouncePadMat);
@@ -209,45 +227,66 @@
             speed: 0.12,
             isGrounded: false,
             jumpCount: 0,
-            maxJumps: 2, // Default Double Bounce / Double Jump
-            weapon: 1 // 1: Rifle, 2: Bow & Daggers, 3: Fists
+            maxJumps: 2,
+            weapon: 1
         };
 
         const keys = { forward: false, backward: false, left: false, right: false };
         let pitch = 0, yaw = 0;
 
-        // --- INPUT LISTENERS ---
+        // --- INPUT & POINTER LOCK FIX ---
+        const instructions = document.getElementById('instructions');
+        const crosshair = document.getElementById('crosshair');
+
+        function triggerLock() {
+            document.body.requestPointerLock();
+        }
+
+        instructions.addEventListener('click', triggerLock);
+        document.getElementById('start-btn').addEventListener('click', (e) => {
+            e.stopPropagation();
+            triggerLock();
+        });
+
+        document.addEventListener('pointerlockchange', () => {
+            if (document.pointerLockElement === document.body) {
+                instructions.style.display = 'none';
+                crosshair.style.display = 'block';
+            } else {
+                instructions.style.display = 'block';
+                crosshair.style.display = 'none';
+            }
+        });
+
         window.addEventListener('keydown', (e) => {
+            if (document.pointerLockElement !== document.body) return;
+
             if (e.code === 'KeyW') keys.forward = true;
             if (e.code === 'KeyS') keys.backward = true;
             if (e.code === 'KeyA') keys.left = true;
             if (e.code === 'KeyD') keys.right = true;
             
             if (e.code === 'Space') {
-                // Double Bounce / Triple Jump Mechanics based on Weapon
                 if (player.isGrounded) {
-                    player.velocity.Y = 0.22;
+                    player.velocity.y = 0.22;
                     player.isGrounded = false;
                     player.jumpCount = 1;
                 } else if (player.jumpCount < player.maxJumps) {
-                    // Extra jump tier (Triple Jump for Bow/Daggers/Fists or Double Bounce pads)
-                    player.velocity.Y = 0.20;
+                    player.velocity.y = 0.20;
                     player.jumpCount++;
                 }
             }
 
-            // Weapon Selection Shortcuts (1, 2, 3)
             if (['Digit1', 'Digit2', 'Digit3'].includes(e.code)) {
                 player.weapon = parseInt(e.code.replace('Digit', ''));
                 document.querySelectorAll('.weapon-slot').forEach(el => el.classList.remove('active'));
                 document.getElementById(`slot-${player.weapon}`).classList.add('active');
 
-                // Adjust jump mechanics based on weapon selection (Bow & Daggers / Fists get Triple Jump capability)
                 if (player.weapon === 2 || player.weapon === 3) {
-                    player.maxJumps = 3; // Triple Jump feature enabled
+                    player.maxJumps = 3; 
                     document.getElementById('ability-status').innerText = "Weapon: Bow/Daggers/Fists -> Triple Jump Active!";
                 } else {
-                    player.maxJumps = 2; // Standard Double Jump / Bounce
+                    player.maxJumps = 2; 
                     document.getElementById('ability-status').innerText = "Weapon: Assault Rifle -> Standard Double Jump Active.";
                 }
             }
@@ -260,19 +299,6 @@
             if (e.code === 'KeyD') keys.right = false;
         });
 
-        const instructions = document.getElementById('instructions');
-        instructions.addEventListener('click', () => {
-            document.body.requestPointerLock();
-        });
-
-        document.addEventListener('pointerlockchange', () => {
-            if (document.pointerLockElement === document.body) {
-                instructions.style.display = 'none';
-            } else {
-                instructions.style.display = 'block';
-            }
-        });
-
         document.addEventListener('mousemove', (e) => {
             if (document.pointerLockElement !== document.body) return;
             const sensitivity = 0.002;
@@ -282,12 +308,9 @@
         });
 
         // --- GAME LOOP ---
-        const clock = new THREE.Clock();
-
         function animate() {
             requestAnimationFrame(animate);
 
-            // Movement Calculation
             const moveDir = new THREE.Vector3();
             const forward = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
             const side = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
@@ -301,31 +324,26 @@
             player.position.x += moveDir.x * player.speed;
             player.position.z += moveDir.z * player.speed;
 
-            // Gravity & Vertical Physics
-            player.velocity.Y = (player.velocity.Y || 0) - 0.01; // Gravity
-            player.position.y += player.velocity.Y;
+            player.velocity.y = (player.velocity.y || 0) - 0.01;
+            player.position.y += player.velocity.y;
 
-            // Floor Collision & Double Bounce Pad Checks
             if (player.position.y <= 1.6) {
                 player.position.y = 1.6;
-                player.velocity.Y = 0;
+                player.velocity.y = 0;
                 player.isGrounded = true;
                 player.jumpCount = 0;
             }
 
-            // Check Bounce Pad Interaction (Super Bounce)
             const distToPad1 = new THREE.Vector2(player.position.x, player.position.z).distanceTo(new THREE.Vector2(15, 15));
             const distToPad2 = new THREE.Vector2(player.position.x, player.position.z).distanceTo(new THREE.Vector2(-15, -15));
             if ((distToPad1 < 2.5 || distToPad2 < 2.5) && player.position.y <= 1.8) {
-                player.velocity.Y = 0.35; // Enhanced Double Bounce
+                player.velocity.y = 0.35; 
                 player.isGrounded = false;
             }
 
-            // Map Boundary Constraints
             player.position.x = Math.max(-48, Math.min(48, player.position.x));
             player.position.z = Math.max(-48, Math.min(48, player.position.z));
 
-            // Camera Update
             camera.position.copy(player.position);
             const euler = new THREE.Euler(pitch, yaw, 0, 'YXZ');
             camera.quaternion.setFromEuler(euler);
@@ -335,7 +353,6 @@
 
         animate();
 
-        // Resize handler
         window.addEventListener('resize', () => {
             camera.aspect = window.innerWidth / window.innerHeight;
             camera.updateProjectionMatrix();
